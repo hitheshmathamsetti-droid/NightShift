@@ -1,0 +1,58 @@
+# Dependencies, generated reports and private run evidence
+node_modules/
+.runtime/
+coverage/
+.scannerwork/
+.sonar/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Local agent sessions, memory and machine-specific configuration
+.omega/
+.tirion/
+.agents/
+.codex/
+.claude/
+.gemini/
+.vscode/
+.idea/
+.mcp.json
+mcp.local.json
+settings.local.json
+sonar-project.local.properties
+
+# Environment files: only the reviewed placeholder template is public
+.env
+.env.*
+.envrc
+!.env.example
+
+# Credentials, cloud profiles, package registry auth and private keys
+.npmrc
+.pypirc
+.netrc
+_netrc
+.git-credentials
+.aws/
+.azure/
+.config/gcloud/
+credentials/
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*credentials*.json
+*service-account*.json
+
+# Local OS artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+{
+  "name": "dayzero-recovery-poc",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Local, deterministic Omega crash-recovery proof of concept; not the hackathon run",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test test/recovery.test.mjs",
+    "check": "node --check src/recovery.mjs && node --check test/recovery.test.mjs"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.9.0",
+    "@future-agi/omega-memory": "1.9.0",
+    "@future-agi/omega-sdk": "1.9.0"
+  }
+}
