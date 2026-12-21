@@ -1,0 +1,89 @@
+name: DayZero CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# No OIDC or write privileges for dependency installation or test execution.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Windows tests and coverage
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install compatible Node.js
+        uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '26.3.1'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Syntax checks
+        run: npm run check
+      - name: All tests with real worker coverage
+        run: npm run test:coverage
+      - name: Verify generated LCOV
+        run: npm run coverage:verify
+      - name: Upload only LCOV from this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lcov-${{ github.sha }}-${{ github.run_attempt }}
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+
+  sonarqube:
+    name: SonarQube analysis and quality gate
+    needs: test
+    # Forks and Dependabot get tests, never an OIDC-enabled analysis job.
+    # Do not replace this with pull_request_target or a privileged workflow_run.
+    if: >-
+      github.repository == 'hitheshmathamsetti-droid/NightShift' &&
+      github.actor != 'dependabot[bot]' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout the same tested revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download LCOV from this workflow run only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lcov-${{ github.sha }}-${{ github.run_attempt }}
+          path: coverage
+      - name: Authenticate with short-lived OIDC credentials
+        id: auth
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          export-env: false
+          sonar-region: ${{ vars.SONAR_REGION || 'eu' }}
+      - name: Analyze and wait for the unchanged quality gate
+        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+          SONAR_REGION: ${{ steps.auth.outputs.sonar-region }}
+        with:
+          skipSignatureVerification: false
+          args: >-
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}

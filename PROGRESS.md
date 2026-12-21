@@ -115,3 +115,73 @@ This is the user's bounded publication-preparation phase, not completion of the 
 Local publication preparation and review are complete within the stated scan limits. No remote repository, push, Cloud project, CI workflow, scanner installation or actual Cloud analysis was created. The temporary ignore-audit repository contains no project commits. The existing six-hour event requirements and original quality gate remain unchanged.
 
 Cloud account/organization/project identifiers, approved repository publication, secure CI authentication, actual coverage generation and exact-revision quality-gate verification remain pending. No coverage percentage or SonarQube pass is claimed. Existing chat-memory warnings, missing external-action journal and untested reboot/power-loss durability remain as recorded above. A clean `npm ci` installation was not rerun; tests used the existing pinned installation. No official six-hour hackathon run occurred.
+
+## SonarQube Cloud CI integration · local verification December 21, 2026 UTC
+
+### Updated status and scope
+
+The user reports the public repository `hitheshmathamsetti-droid/NightShift`, main branch `main`, a connected Cloud project, enabled secretless authentication, JS/TS & Web configuration, a Windows runner selection, **five security issues in the initial analysis**, and a quality gate not yet computed. These service-side facts are user-reported; this task did not fetch or change the Cloud issue records. **The five issues remain unresolved and were not investigated or fixed in this CI task.** The prior sections above are historical, not the current integration status.
+
+Local Git inspection confirmed a clean `main` starting point at `c953b6915ad3` before implementation. Required project guidance, rules, progress, package metadata and scanner scope were read first. Tirion remained the primary coding tool, with Codex assistance disclosed in the README. No application repair, commit, push, merge or deployment was performed.
+
+### Implemented changes
+
+- Created `.github/workflows/build.yml`, with Windows jobs for main pushes and main-targeted pull requests (`opened`, `synchronize`, `reopened`, `ready_for_review`). The test job has read-only contents permission and no OIDC permission.
+- CI installs Node `26.3.1` (the locally tested version, compatible with Omega >=22.18), runs `npm ci`, syntax checks and the entire test suite with real c8/V8 coverage. It validates LCOV before uploading only `coverage/lcov.info` under a SHA/run-attempt-specific artifact name. Private runtime logs and raw V8 coverage are not uploaded.
+- A separate analysis job depends on successful tests, uses the same event revision and downloads only this workflow run's named coverage artifact. It grants exactly `contents: read` and `id-token: write`. It runs no project install/test scripts.
+- Trusted analysis is limited to the canonical repository's main pushes and same-repository pull requests, excluding Dependabot actors/authors. Forks and Dependabot still run tests, but receive no OIDC analysis. No `pull_request_target`, privileged `workflow_run`, cross-run artifact transfer or stored-token fallback was introduced. A skipped analysis is not a quality-gate pass.
+- Official `SonarSource/sonarqube-auth-action` uses `export-env: false`; its `organization` and `project-key` outputs feed the scan arguments, and its short-lived token is supplied only to the immediately following scan step. There is no manually stored `SONAR_TOKEN` requirement. `.env.example` now documents secretless operation without credential placeholders.
+- The optional GitHub repository variable `SONAR_REGION` defaults to `eu` and can select `us` or `au`. No organization/project identifier was invented or hard-coded.
+- Updated `sonar-project.properties` to import actual `coverage/lcov.info`, retain all `src` and `test` code in scope, and wait for the real quality gate (`sonar.qualitygate.wait=true`, timeout 600 seconds). Failure or timeout fails analysis. No gate threshold, rule, new-code definition, source/coverage exclusion, issue suppression or signature-verification bypass was added.
+- Added exact development dependencies `c8@12.0.0` and `yaml@2.9.1`, updated the lockfile and added coverage commands. Added six YAML/workflow contract tests and an LCOV validator. `src/recovery.mjs` and Omega dependency versions remain unchanged.
+- Recovery tests now explicitly forward only `NODE_V8_COVERAGE` in addition to the prior OS allowlist. A test-only preload uses IPC to flush real V8 counters before forceful termination; the worker remains unfinished and is still killed. Normal workers flush on exit. Assertions require actual `runWorker` execution in raw snapshots for all seven worker PIDs, not just parent-process imports.
+- Updated `README.md` with the actual integration, fork policy, coverage mechanism, official references, dependencies and pending service verification.
+
+### Official action version evidence
+
+Tags were resolved with `git ls-remote` against official repositories, and the pinned action definitions were inspected before use. All workflow actions are commit-pinned:
+
+| Official action | Verified release | Commit |
+|---|---|---|
+| SonarSource/sonarqube-auth-action | v1.2.0 | `b372e2c2930aadfcc4f4399446da1e12772709ad` |
+| SonarSource/sonarqube-scan-action | v8.3.0 | `d209202bc7d53ff1cc128f7f907dac145c9d6ae9` |
+| actions/checkout | v6.0.2 | `de0fac2e4500dabe0009e67214ff5f5447ce83dd` |
+| actions/setup-node | v6.1.0 | `395ad3262231945c25e8478fd5baf05154b1d79f` |
+| actions/upload-artifact | v4.6.2 | `ea165f8d65b6e75b540449e92b4886f43607fa02` |
+| actions/download-artifact | v4.3.0 | `d3f86a106a0bac45b974a628896c90dbdf5c8093` |
+
+The OIDC action contract, scanner inputs, LCOV property and quality-gate wait semantics were checked against official sources linked in `README.md`. No hosted action execution is inferred from a verified tag.
+
+### Actual standalone local checks
+
+Each command below ran on its own, preserving its own exit status:
+
+| Command | Observed result |
+|---|---|
+| `npm.cmd ci` | Exit 0; clean lockfile installation succeeded; audit warnings below remained. |
+| `npm.cmd run check` | Exit 0; all five JavaScript modules passed syntax checks. |
+| `npm.cmd test` | Exit 0; **12 passed, 0 failed, 0 skipped, 0 cancelled**, duration 42,726.5424 ms. |
+| `npm.cmd run test:coverage` | Exit 0; **12 passed, 0 failed, 0 skipped, 0 cancelled**, duration 36,110.7511 ms. |
+| `npm.cmd run coverage:verify` | Exit 0; complete source-file coverage record verified, **126/127 lines hit**, **7 actual runWorker calls**. |
+| `npm.cmd audit --json` | **Exit 1**, four moderate development-dependency advisories; not a passing security check. |
+
+The twelve tests comprise all six original recovery scenarios plus six CI contract tests. Local coverage from `coverage/coverage-summary.json`: **99.21% lines/statements (126/127), 88.09% branches (37/42), 100% functions (12/12)**. No lines are marked skipped. These are measured local values, not imported Cloud results or a gate verdict.
+
+Retained private evidence:
+
+- Plain test run: `.runtime/2026-12-21T11-00-32.385Z-c0d78f1e-fc80-4247-bfa6-448008a8b18e/`.
+- Coverage run: `.runtime/2026-12-21T11-01-48.308Z-59390705-74d6-44b2-96fb-154fff9b9ab9/`.
+- Generated LCOV: `coverage/lcov.info`; raw V8 snapshots: `coverage/tmp/`; metrics: `coverage/coverage-summary.json`. All remain ignored.
+- Coverage worker PID **24768** acknowledged a real V8 flush at `2026-12-21T11:01:53.324Z`; forceful kill was requested at `11:01:53.340Z` and observed at `11:01:53.428Z`. Resume PID **35272** exited 0 at `11:01:57.569Z`.
+- Actual total tool starts remained `collect=1`, `classify=1`, `investigate=2`, `report=1`. Completed checkpointed steps did not repeat. `coverage-workers.json` verified all seven worker PIDs at `2026-12-21T11:02:19.296Z`.
+- The standalone LCOV verification receipt was emitted at `2026-12-21T11:02:54.345Z`.
+
+### Remaining blockers and security findings
+
+- The new development dependency tree reports four moderate npm advisories involving `c8`, `test-exclude`, `glob@13.0.7` and `minimatch@10.2.6`; npm also warns that this glob version is deprecated. The audit was investigated to identify the dependency chain. No `--force` remediation, advisory suppression or claim of resolution was made. These findings are separate from the five reported Cloud issues and need reviewed dependency remediation.
+- Actual GitHub-hosted execution, OIDC exchange, regional/project binding, Windows scanner execution, LCOV ingestion and the server quality-gate result remain unverified locally. No token was requested from a local shell and no Cloud status was fabricated.
+- Before an authorized hosted run, confirm that CI-based analysis is selected and automatic analysis is disabled (SonarSource's documented requirement for LCOV import), and that the Cloud region and repository binding match. Repository branch protections and gate settings were not changed.
+- The five initial Cloud security issues remain open/pending investigation. Neither passing local tests nor 99.21% local line coverage resolves them or proves the unchanged event gate passes.
+- Local workflow validation consists of YAML parsing and explicit contract assertions, not execution by GitHub's workflow engine. Fork/Dependabot analysis intentionally stays skipped; it must not be treated as passing Cloud verification.
+
+Stopped after implementation and local verification. Changes are uncommitted and unpushed. The original hackathon quality gate and six-hour-run obligations remain intact.
