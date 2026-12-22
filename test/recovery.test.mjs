@@ -104,7 +104,7 @@ after(() => {
     for (const pid of workerPids) {
       const snapshots = files.filter((name) => name.startsWith(`coverage-${pid}-`) && name.endsWith('.json'));
       assert.ok(snapshots.length > 0, `Missing real V8 coverage for worker ${pid}`);
-      const executed = snapshots.some((name) => readJson(join(coverageDirectory, name)).result.some((script) =>
+      const executed = snapshots.some((name) => JSON.parse(readFileSync(join(coverageDirectory, name), 'utf8')).result.some((script) =>
         script.url === pathToFileURL(worker).href && script.functions.some((fn) =>
           fn.functionName === 'runWorker' && fn.ranges.some((range) => range.count > 0))));
       assert.ok(executed, `Worker ${pid} did not record execution of runWorker`);
