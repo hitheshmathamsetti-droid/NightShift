@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { join, resolve, relative } from 'node:path';
+import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { ensureRuntimeDirectory, runtimeRoot, runtimeFileExists, appendRuntimeText, saveRuntimeJson, readRuntimeJson } from '../src/runtime-fs.mjs';
+import { allocateRuntimeRun, appendRuntimeText, ensureRuntimeDirectory, readRuntimeJson, runtimeFileExists, runtimeRoot, saveRuntimeJson, selectRuntimeRun } from '../src/runtime-fs.mjs';
 
 const root = ensureRuntimeDirectory(`.runtime/security-${randomUUID()}`);
 fs.mkdirSync('coverage', { recursive: true });
@@ -50,7 +50,8 @@ const invalid = [
   ['.runtime/a:stream', 'alternate data stream'], ['.runtime/NUL.json', 'device filename'],
   ['.runtime/COM1', 'serial device'], ['.runtime/LPT9.txt', 'printer device'],
   ['.runtime/trailing.', 'trailing dot'], ['.runtime/trailing ', 'trailing space'],
-  ['.runtime', 'root itself'], [outside, 'outside absolute'],
+  [runtimeRoot, 'absolute root itself'], ['.runtime', 'relative root itself'], [outside, 'outside absolute'],
+  ['not-a-project-runtime-path', 'relative path outside the runtime root'],
   [resolve('.runtime-sibling/escape'), 'shared string prefix'],
   [join(runtimeRoot, 'safe', '..', '..', 'outside'), 'normalized outside absolute'],
 ];
@@ -280,28 +281,62 @@ for (const kind of ['link', 'canonical-redirect', 'identity-change']) {
   });
 }
 
-test('CLI anchors relative paths to the installed project, not the working directory', () => {
-  const relativeRun = relative(resolve('.'), join(root, 'cli-valid'));
+test('run selector only opens existing managed IDs, never paths or other runtime directories', () => {
+  const { id, path } = allocateRuntimeRun();
+  const unknown = randomUUID();
+  ensureRuntimeDirectory(join(runtimeRoot, unknown));
+  assert.equal(selectRuntimeRun(id), path);
+  for (const input of [unknown, id.toUpperCase(), `${id}\n`, `${id}\0`, undefined,
+    '.runtime/../coverage/run', '..\\coverage\\run', path, outside, resolve('.runtime-sibling/run'),
+    'C:run', '\\\\server\\share\\run', 'NUL', `${id}:stream`]) {
+    assert.throws(() => selectRuntimeRun(input), refused);
+  }
+  assert.equal(fs.existsSync(join(runtimeRoot, 'runs', unknown)), false);
+});
+
+test('run selector rejects matching non-directory and linked entries', t => {
+  const { path } = allocateRuntimeRun();
+  const store = join(path, '..');
+  const fileId = randomUUID();
+  fs.writeFileSync(join(store, fileId), marker, { mode: 0o600 });
+  assert.throws(() => selectRuntimeRun(fileId), refused);
+  const linkId = randomUUID();
+  if (!link(t, outside, join(store, linkId))) return;
+  assert.throws(() => selectRuntimeRun(linkId), refused);
+});
+
+function workerCli(...args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     ['systemroot', 'windir', 'path', 'temp', 'tmp', 'comspec', 'pathext', 'node_v8_coverage'].includes(key.toLowerCase())));
-  const result = spawnSync(process.execPath, [resolve('src/recovery.mjs'), 'normal', relativeRun], {
+  const result = spawnSync(process.execPath, [resolve('src/recovery.mjs'), ...args], {
     cwd: outside, env, encoding: 'utf8', timeout: 30000,
   });
+  if (result.error) throw result.error;
+  return result;
+}
+
+test('CLI allocates a managed run and executes it from another working directory', () => {
+  const initialized = workerCli('init');
+  assert.equal(initialized.status, 0, initialized.stderr);
+  const id = initialized.stdout.trim();
+  const path = selectRuntimeRun(id);
+  const result = workerCli('normal', id);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(readRuntimeJson(join(root, 'cli-valid', 'result.json')).status, 'succeeded');
+  assert.equal(readRuntimeJson(join(path, 'result.json')).status, 'succeeded');
   assert.equal(fs.existsSync(join(outside, '.runtime')), false);
 });
 
-test('CLI rejects raw traversal, unauthorized absolute and Windows drive-relative arguments', () => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    ['systemroot', 'windir', 'path', 'temp', 'tmp', 'comspec', 'pathext', 'node_v8_coverage'].includes(key.toLowerCase())));
-  for (const input of ['.runtime/../coverage/cli-escape', join(outside, 'cli-escape'), 'C:cli-escape']) {
-    const result = spawnSync(process.execPath, [resolve('src/recovery.mjs'), 'normal', input], {
-      cwd: outside, env, encoding: 'utf8', timeout: 30000,
-    });
+test('CLI refuses caller-selected directories and does not create unknown runs', () => {
+  const unknown = randomUUID();
+  const allocated = allocateRuntimeRun();
+  for (const input of ['.runtime/../coverage/cli-escape', join(outside, 'cli-escape'), 'C:cli-escape', unknown, allocated.path]) {
+    const result = workerCli('normal', input);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /RuntimePathError/);
     assert.equal(result.stdout, '');
   }
+  assert.equal(workerCli('init', allocated.path).status, 1);
   assert.equal(fs.existsSync(join(outside, 'cli-escape')), false);
+  assert.equal(fs.existsSync(join(runtimeRoot, 'runs', unknown)), false);
+  assert.deepEqual(fs.readdirSync(allocated.path), []);
 });

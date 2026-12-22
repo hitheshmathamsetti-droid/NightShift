@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { appendEvent, readJson, saveJson, fixture, steps } from '../src/recovery.mjs';
+import { allocateRuntimeRun } from '../src/runtime-fs.mjs';
 
 const root = resolve('.runtime', `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID()}`);
 mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -15,6 +16,7 @@ const outcomes = [];
 const worker = resolve('src/recovery.mjs');
 const coverageDirectory = process.env.NODE_V8_COVERAGE ? resolve(process.env.NODE_V8_COVERAGE) : undefined;
 const workerPids = [];
+const runIds = new Map();
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   ['systemroot', 'windir', 'path', 'temp', 'tmp', 'comspec', 'pathext'].includes(key.toLowerCase())));
 
@@ -28,7 +30,7 @@ function launch(dir, mode) {
   const preload = coverageDirectory ? ['--import', pathToFileURL(resolve('test/helpers/coverage-preload.mjs')).href] : [];
   const env = coverageDirectory ? { ...environment, NODE_V8_COVERAGE: coverageDirectory } : environment;
   const stdio = coverageDirectory ? ['ignore', out, err, 'ipc'] : ['ignore', out, err];
-  const child = spawn(process.execPath, [...preload, worker, mode, dir], { cwd: dir, env, stdio });
+  const child = spawn(process.execPath, [...preload, worker, mode, runIds.get(dir)], { cwd: dir, env, stdio });
   workerPids.push(child.pid);
   closeSync(out);
   closeSync(err);
@@ -83,9 +85,9 @@ async function success(dir, mode) {
 }
 function scenario(name, body) {
   test(name, { timeout: 60000 }, async () => {
-    const dir = join(root, name);
-    mkdirSync(dir, { mode: 0o700 });
-    appendEvent(root, 'tests.jsonl', { kind: 'test-start', name });
+    const { id, path: dir } = allocateRuntimeRun();
+    runIds.set(dir, id);
+    appendEvent(root, 'tests.jsonl', { kind: 'test-start', name, runId: id });
     try {
       await body(dir);
       outcomes.push({ name, status: 'passed' });

@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 const projectRoot = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const projectIdentity = fs.lstatSync(projectRoot, { bigint: true });
 export const runtimeRoot = join(projectRoot, '.runtime');
+const runStore = join(runtimeRoot, 'runs');
+const runIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 let rootIdentity;
 const noFollow = fs.constants.O_NOFOLLOW ?? 0;
 
@@ -37,11 +39,15 @@ function lexicalPath(input) {
       /^[A-Za-z]:(?![\\/])/.test(input) ||
       (win32.isAbsolute(input) && !isAbsolute(input)) ||
       (process.platform === 'win32' && isAbsolute(input) && !/^[A-Za-z]:[\\/]/.test(input)) ||
-      input.split(/[\\/]/).some(part => part === '.' || part === '..')) refuse();
-  const path = isAbsolute(input) ? input : resolve(projectRoot, input);
-  if (!contained(runtimeRoot, path)) refuse();
-  for (const part of relative(runtimeRoot, path).split(sep)) component(part);
-  return path;
+      input.split(/[\\/]/).some(p => p === '.' || p === '..')) refuse();
+
+  // Preserve the programmatic API: relative paths are project-relative and
+  // must already name a descendant of .runtime. Never reinterpret a rejection.
+  const candidate = isAbsolute(input) ? input : resolve(projectRoot, input);
+  if (!contained(runtimeRoot, candidate)) refuse();
+  const parts = relative(runtimeRoot, candidate).split(sep);
+  for (const part of parts) component(part);
+  return join(runtimeRoot, ...parts);
 }
 
 function lstat(path, missing = false) {
@@ -134,9 +140,45 @@ function withFile(info, flags, create, consume) {
   } finally { fs.closeSync(fd); }
 }
 
-export function ensureRuntimeDirectory(input) {
+export function ensureRuntimeDirectory(input, { create = true } = {}) {
   const path = lexicalPath(input);
-  directoryChain(path, true);
+  directoryChain(path, create);
+  return path;
+}
+
+export function allocateRuntimeRun() {
+  const chain = directoryChain(runStore, true);
+  const id = randomUUID();
+  const path = join(runStore, id);
+  checkChain(chain);
+  // Non-recursive: an existing entry, including a link, is never adopted.
+  fs.mkdirSync(path, { mode: 0o700 });
+  const identity = directoryState(path);
+  checkChain([...chain, [path, identity]]);
+  return { id, path };
+}
+
+function isRunId(value) {
+  return typeof value === 'string' && value.length === 36 && runIdPattern.test(value);
+}
+
+export function selectRuntimeRun(id) {
+  if (!isRunId(id)) refuse();
+  let chain;
+  try {
+    chain = directoryChain(runStore, false);
+  } catch (error) {
+    if (error.code === 'ENOENT') refuse();
+    throw error;
+  }
+  // The CLI ID is only a selector. Path components come from existing entries
+  // in the private, fixed run store, never from the CLI. Unknown IDs create nothing.
+  const entry = fs.readdirSync(runStore).find(name => isRunId(name) && name === id);
+  checkChain(chain);
+  if (!entry) refuse();
+  const path = join(runStore, entry);
+  const identity = directoryState(path);
+  checkChain([...chain, [path, identity]]);
   return path;
 }
 
@@ -164,7 +206,11 @@ export function saveRuntimeJson(input, value) {
   const text = JSON.stringify(value, null, 2);
   const target = prepare(input);
   const previous = fileState(target, true);
-  const temporary = prepare(join(dirname(target.path), `.checkpoint-${randomUUID()}.tmp`));
+  const temporary = {
+    path: join(dirname(target.path), `.checkpoint-${randomUUID()}.tmp`),
+    chain: target.chain,
+  };
+  checkChain(temporary.chain);
   let staged;
   // A fresh, exclusive temporary file replaces the predictable, truncating .tmp path.
   const fd = fs.openSync(temporary.path, fs.constants.O_WRONLY | fs.constants.O_CREAT |
