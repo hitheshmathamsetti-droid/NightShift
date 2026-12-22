@@ -1,4 +1,4 @@
-import { openSync, closeSync, fsyncSync, writeFileSync, renameSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { allocateRuntimeRun, appendRuntimeText, saveRuntimeJson, readRuntimeJson, ensureRuntimeDirectory, runtimeFileExists, selectRuntimeRun } from './runtime-fs.mjs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AgentWorkflowRunner, OmegaRuntime, ToolRegistry, defineWorkflow, inputStep, toolStep, outputStep, tool } from '@future-agi/omega-core';
@@ -8,25 +8,12 @@ export const fixture = Object.freeze({ investigationId: 'dayzero-local-001', sam
 export const steps = ['collect', 'classify', 'investigate', 'report'];
 
 export function appendEvent(dir, file, fields) {
-  const fd = openSync(join(dir, file), 'a', 0o600);
-  try {
-    writeFileSync(fd, `${JSON.stringify({ ...fields, timestamp: new Date().toISOString(), pid: process.pid })}\n`);
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
+  appendRuntimeText(dir, file, `${JSON.stringify({ ...fields, timestamp: new Date().toISOString(), pid: process.pid })}\n`);
 }
 
-export function saveJson(path, value) {
-  const temporary = `${path}.tmp`;
-  const fd = openSync(temporary, 'w', 0o600);
-  try {
-    writeFileSync(fd, JSON.stringify(value, null, 2));
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
-  // Same-directory replacement: readers see the old or new complete JSON document.
-  renameSync(temporary, path);
-}
+export function saveJson(path, value) { saveRuntimeJson(path, value); }
 
-export function readJson(path) { return JSON.parse(readFileSync(path, 'utf8')); }
+export function readJson(path) { return readRuntimeJson(path); }
 
 export function investigationWorkflow() {
   return defineWorkflow({
@@ -93,10 +80,10 @@ export function createRunner(dir, mode) {
   });
 }
 
-export async function runWorker(mode, dir) {
+export async function runWorker(mode, dir, { create = true } = {}) {
   if (!['crash', 'resume', 'normal', 'saver-failure'].includes(mode)) throw new Error('Unsupported mode');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (mode !== 'resume' && existsSync(join(dir, 'checkpoint.json'))) throw new Error('Refusing to overwrite an existing run');
+  dir = ensureRuntimeDirectory(dir, { create });
+  if (mode !== 'resume' && runtimeFileExists(join(dir, 'checkpoint.json'))) throw new Error('Refusing to overwrite an existing run');
   appendEvent(dir, 'execution.jsonl', { kind: 'worker-start', mode });
   const runner = createRunner(dir, mode);
   let result;
@@ -114,11 +101,15 @@ export async function runWorker(mode, dir) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [, , mode, dir] = process.argv;
+  const [, , mode, id, ...extra] = process.argv;
   try {
-    if (!dir) throw new Error('Run directory required');
-    const result = await runWorker(mode, resolve(dir));
-    process.exitCode = result.status === 'succeeded' ? 0 : 1;
+    if (extra.length || (mode === 'init' && id !== undefined)) throw new Error('Unexpected worker arguments');
+    if (mode === 'init') {
+      console.log(allocateRuntimeRun().id);
+    } else {
+      const result = await runWorker(mode, selectRuntimeRun(id), { create: false });
+      process.exitCode = result.status === 'succeeded' ? 0 : 1;
+    }
   } catch (error) {
     // Do not echo arbitrary exception messages, checkpoint payloads or environment values.
     console.error(JSON.stringify({ timestamp: new Date().toISOString(), kind: 'worker-error', name: error.name }));

@@ -12,7 +12,7 @@
     "test": "node --test test/*.test.mjs",
     "test:coverage": "c8 node --test test/*.test.mjs",
     "coverage:verify": "node test/coverage-report.mjs",
-    "check": "node --check src/recovery.mjs && node --check test/recovery.test.mjs && node --check test/ci.test.mjs && node --check test/coverage-report.mjs && node --check test/helpers/coverage-preload.mjs"
+    "check": "node --check src/runtime-fs.mjs && node --check test/path-security.test.mjs && node --check test/runtime-fs.test.mjs && node --check src/recovery.mjs && node --check test/recovery.test.mjs && node --check test/ci.test.mjs && node --check test/coverage-report.mjs && node --check test/helpers/coverage-preload.mjs"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.9.0",

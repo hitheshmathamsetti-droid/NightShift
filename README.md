@@ -83,10 +83,10 @@ The test supervisor starts a real child process, waits until `investigate` has s
 
 ## Evidence and tests
 
-Every `npm.cmd test` run creates a unique `.runtime/<UTC timestamp>-<UUID>/` directory and retains all artifacts, including failures:
+Every `npm.cmd test` run creates a unique `.runtime/<UTC timestamp>-<UUID>/` summary directory and retains all artifacts, including failures. Each scenario's `test-start` record in `tests.jsonl` points to its files in `.runtime/runs/<run ID>/`:
 
 - `tests.jsonl`, `summary.json`: timestamped test outcomes and runtime identity.
-- `crash-resume/supervisor.jsonl`: actual spawn, kill and exit observations.
+- `supervisor.jsonl`: actual spawn, kill and exit observations for each scenario.
 - `execution.jsonl`: actual tool starts/completions and Omega step starts.
 - `checkpoints.jsonl`: checkpoint phase, sequence, IDs and completed/next steps.
 - `checkpoint-before-kill.json`: exact checkpoint retained before termination.
@@ -100,15 +100,16 @@ Coverage is real V8 execution data, converted by c8 into `coverage/lcov.info`. A
 
 Only `coverage/lcov.info` is transferred between CI jobs. Raw V8 data, `.runtime/` checkpoints/logs, session state and secrets are not uploaded or committed. Coverage metrics describe this test run, not a Cloud quality-gate verdict.
 
-For a separately supervised manual run, use a new local directory:
+For a separately supervised manual run, allocate a run first and reuse its ID when resuming:
 
 ```powershell
-node src/recovery.mjs crash .runtime/manual-unique-run
+$runId = node src/recovery.mjs init
+node src/recovery.mjs crash $runId
 # Terminate that Node process from another terminal while investigate is unfinished.
-node src/recovery.mjs resume .runtime/manual-unique-run
+node src/recovery.mjs resume $runId
 ```
 
-The automated harness performs the forceful termination itself and is the recommended reproduction path. Do not launch multiple writers against one directory or reuse an old directory for a fresh run.
+`init` generates the ID and creates a directory under the installed project's private `.runtime/runs/`. Worker commands accept only an existing run ID, not a filesystem path, even if the path is inside `.runtime`. Programmatic callers of `runWorker` can still pass confined paths, including for existing checkpoints written before this CLI change. The automated harness performs the forceful termination itself and is the recommended reproduction path. Keep the runtime tree private (use Windows ACLs on Windows) and never launch multiple writers for one run.
 
 ## SonarQube Cloud CI integration
 
